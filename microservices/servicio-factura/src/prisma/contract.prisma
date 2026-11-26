@@ -13,7 +13,6 @@ model Factura {
 
 type DetalleFactura {
   codigo Int32
-  cod_factura Int32
   cod_producto Int32
   cantidad Int32
   subtotal Double

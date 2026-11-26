@@ -1,4 +1,4 @@
-import { DetalleFactura } from "../models/detalle-factura-model";
+import type { DetalleFactura } from "./detalle-factura-model.js";
 
 export interface Factura {
     codigo: string;

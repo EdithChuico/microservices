@@ -2,7 +2,6 @@ import {
     Controller,
     Get,
     Post,
-    Put,
     Patch,
     Delete,
     Body,
@@ -13,7 +12,7 @@ import { FacturaService } from './factura.service.js';
 import type { Factura } from '../../models/factura.model.js';
 import type { DetalleFactura } from '../../models/detalle-factura-model.js';
 
-@Controller('factura')
+@Controller('facturas')
 export class FacturaController {
     constructor(private readonly facturaService: FacturaService) { }
 
@@ -32,7 +31,7 @@ export class FacturaController {
         return this.facturaService.consultar(codigo);
     }
 
-    @Put(':codigo')
+    @Patch(':codigo')
     actualizar(@Param('codigo') codigo: string, @Body() data: Partial<Factura>) {
         return this.facturaService.actualizar(codigo, data);
     }
@@ -44,9 +43,7 @@ export class FacturaController {
 
     @Post(':codigo/detalles')
     agregarDetalle(
-        @Param('codigo') codigo: string,
-        @Body() data: DetalleFactura,
-    ) {
+        @Param('codigo') codigo: string, @Body() data: DetalleFactura) {
         return this.facturaService.agregarDetalle(codigo, data);
     }
 
@@ -65,10 +62,5 @@ export class FacturaController {
         @Param('codDetalle', ParseIntPipe) codDetalle: number,
     ) {
         return this.facturaService.eliminarDetalle(codigo, codDetalle);
-    }
-
-    @Post(':codigo/calcular-total')
-    calcularTotal(@Param('codigo') codigo: string) {
-        return this.facturaService.calcularTotal(codigo);
     }
 }

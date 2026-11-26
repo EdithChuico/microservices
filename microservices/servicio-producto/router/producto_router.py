@@ -9,7 +9,7 @@ router = APIRouter(
     tags=["productos"]
 )
 
-@router.get("/", response_model= list[ProductoResponse])
+@router.get("", response_model= list[ProductoResponse])
 def listar_productos(db:Session = Depends(obtener_db)):
     return producto_controller.obtener_productos(db)
 
@@ -20,7 +20,7 @@ def obtener_producto_por_id(codigo: int, db: Session = Depends(obtener_db)):
         raise HTTPException(status_code=404, detail="Producto no encontrado")
     return producto
 
-@router.post("/", response_model=ProductoResponse)
+@router.post("", response_model=ProductoResponse)
 def registrar_producto(datos: ProductoCreate, db: Session = Depends(obtener_db)):
     return producto_controller.crear_producto(db, datos)
 
