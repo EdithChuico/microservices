@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: postgres
+    environment:
+      POSTGRES_DB: cliente
+      POSTGRES_USER: postgres
+      PSTGRES_PASSWORD: "edith"
+    volumes:
+      - postgres_data:/var/lib/postgres/data
+    networks:
+      - microservices-network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d cliente" ]
+      interval: 10s
+      timeout: 5
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  mongodb:
+    postgres:
+    image: mongo:7
+    container_name: mongodb
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: [ "CMD", "mongosh" ]
+      interval: 10s
+      timeout: 5
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  servicio-cliente:
+    build:
+      context: ./servicio-cliente
+      dockerfile: dockerfile
+    container_name: servicio-cliente
+    environment: DB_NAME = cliente DB_USERNAME = postgres DB_PASSWORD =edith DB_HOST = localhost
