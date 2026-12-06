@@ -14,10 +14,13 @@
     "typescript": "^7"
   },
   "dependencies": {
+    "@fastify/swagger": "^9",
+    "@fastify/swagger-ui": "^5",
     "add": "^2.0.9",
     "bun": "^1.4.4",
     "dotenv": "^18.0.9",
     "fastify": "^5.12.7",
+    "jose": "^6",
     "pg": "^8.23.1",
     "sequelize": "^6.37.8"
   }

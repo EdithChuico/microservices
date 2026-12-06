@@ -1,5 +1,6 @@
 import { Injectable, BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import 'dotenv/config';
+import { internalHeaders } from '../security.js';
 
 @Injectable()
 export class ClienteService {
@@ -11,7 +12,8 @@ export class ClienteService {
         }
 
         const respuesta = await fetch(`${this.url}/${codigo}`, {
-            signal: AbortSignal.timeout(5000)
+            signal: AbortSignal.timeout(5000),
+            headers: internalHeaders(),
         }).catch(() => {
             throw new ServiceUnavailableException('Servicio de clientes no disponible');
         });

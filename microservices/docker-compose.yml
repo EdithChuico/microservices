@@ -5,31 +5,30 @@ services:
     environment:
       POSTGRES_DB: cliente
       POSTGRES_USER: postgres
-      PSTGRES_PASSWORD: "edith"
+      POSTGRES_PASSWORD: "123456"
     volumes:
-      - postgres_data:/var/lib/postgres/data
+      - postgres_data:/var/lib/postgresql/data
     networks:
       - microservices-network
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U postgres -d cliente" ]
+      test: [ "CMD", "pg_isready", "-U", "postgres", "-d", "cliente" ]
       interval: 10s
-      timeout: 5
+      timeout: 5s
       retries: 5
       start_period: 30s
     restart: unless-stopped
 
   mongodb:
-    postgres:
-    image: mongo:7
+    image: mongo:8
     container_name: mongodb
     volumes:
       - mongodb_data:/data/db
     networks:
-      - mongodb_data:/data/db
+      - microservices-network
     healthcheck:
-      test: [ "CMD", "mongosh" ]
+      test: [ "CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok" ]
       interval: 10s
-      timeout: 5
+      timeout: 5s
       retries: 5
       start_period: 30s
     restart: unless-stopped
@@ -37,6 +36,122 @@ services:
   servicio-cliente:
     build:
       context: ./servicio-cliente
-      dockerfile: dockerfile
+      dockerfile: Dockerfile
     container_name: servicio-cliente
-    environment: DB_NAME = cliente DB_USERNAME = postgres DB_PASSWORD =edith DB_HOST = localhost
+    environment:
+      DB_NAME: cliente
+      DB_USERNAME: postgres
+      DB_PASSWORD: 123456
+      DB_HOST: postgres
+      DB_PORT: 5432
+      ENVIRONMENT: ${ENVIRONMENT}
+      PORT: 3001
+      JWT_PUBLIC_KEY: "${JWT_PUBLIC_KEY:?Ejecuta configurar-seguridad.ps1}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  servicio-producto:
+    build:
+      context: ./servicio-producto
+      dockerfile: Dockerfile
+    container_name: servicio-producto
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT}
+      DATABASE_URL: "sqlite:////app/data/producto.db"
+      JWT_PUBLIC_KEY: "${JWT_PUBLIC_KEY:?Ejecuta configurar-seguridad.ps1}"
+    volumes:
+      - ./servicio-producto/data:/app/data
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  servicio-factura:
+    build:
+      context: ./servicio-factura
+      dockerfile: Dockerfile
+    container_name: servicio-factura
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT}
+      DATABASE_URL: "mongodb://mongodb:27017/factura"
+      PORT: 3003
+      PRODUCTOS_URL: "http://servicio-producto:3002/api/productos"
+      URL_CLIENTES: "http://servicio-cliente:3001/api/clientes"
+      JWT_PUBLIC_KEY: "${JWT_PUBLIC_KEY:?Ejecuta configurar-seguridad.ps1}"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  api-gateway:
+    build:
+      context: ./api-gateway
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      SERVER_PORT: 3000
+      ENVIRONMENT: ${ENVIRONMENT}
+      CLIENTE_SERVICE_URL: "http://servicio-cliente:3001"
+      PRODUCTO_SERVICE_URL: "http://servicio-producto:3002"
+      FACTURA_SERVICE_URL: "http://servicio-factura:3003"
+      AUTH_JDBC_URL: "jdbc:postgresql://postgres:5432/cliente"
+      AUTH_DB_USER: postgres
+      AUTH_DB_PASSWORD: "123456"
+      JWT_PUBLIC_KEY: "${JWT_PUBLIC_KEY:?Ejecuta configurar-seguridad.ps1}"
+      JWT_PRIVATE_KEY: "${JWT_PRIVATE_KEY:?Ejecuta configurar-seguridad.ps1}"
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-administrador}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Ejecuta configurar-seguridad.ps1}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173}"
+      LOGIN_RATE_LIMIT: "${LOGIN_RATE_LIMIT:-8}"
+      API_RATE_LIMIT: "${API_RATE_LIMIT:-120}"
+      AUDIT_LOG_DIR: "/var/log/mercado-verde"
+    volumes:
+      - audit_data:/var/log/mercado-verde
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+      servicio-cliente:
+        condition: service_started
+      servicio-producto:
+        condition: service_started
+      servicio-factura:
+        condition: service_started
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      api-gateway:
+        condition: service_started
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz" ]
+      interval: 10s
+      timeout: 6s
+      retries: 5
+      start_period: 40s
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+networks:
+  microservices-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  mongodb_data:
+  audit_data:

@@ -6,9 +6,16 @@ import type { DetalleFactura } from '../../models/detalle-factura-model.js';
 import { ProductoClienteService } from '../../services/producto-cliente.service.js';
 import { ClienteService } from '../../services/cliente.service.js';
 
-function validarObjeto(data: unknown) {
+const FACTURA_FIELDS = ['codigo', 'fecha', 'cod_cliente', 'descuento', 'detalles'];
+const DETALLE_FIELDS = ['codigo', 'cod_producto', 'cantidad', 'subtotal'];
+const MAX_DETALLES = 100;
+
+function validarObjeto(data: unknown, permitidos: readonly string[]) {
     if (typeof data !== 'object' || data === null || Array.isArray(data)) {
         throw new BadRequestException('Envía un objeto JSON');
+    }
+    if (Object.keys(data).some(campo => !permitidos.includes(campo))) {
+        throw new BadRequestException('El cuerpo contiene campos que no están permitidos');
     }
 }
 
@@ -35,12 +42,17 @@ function redondear(valor: number) {
 function calcularImportes(detalles: readonly DetalleFactura[], descuento: number) {
     const total = redondear(detalles.reduce((suma, detalle) => suma + detalle.subtotal, 0));
     const iva = redondear(total * 0.15);
-    return { total, iva, total_a_pagar: redondear(total + iva - descuento) };
+    const total_a_pagar = redondear(total + iva - descuento);
+    if (total_a_pagar < 0) throw new BadRequestException('El descuento no puede superar el importe de la factura');
+    return { total, iva, total_a_pagar };
 }
 
 function leerFecha(valor: string) {
     const fecha = new Date(typeof valor === 'string' ? valor : '');
-    if (!Number.isFinite(fecha.getTime())) {
+    const calendario = typeof valor === 'string' ? valor.slice(0, 10) : '';
+    const dia = new Date(calendario);
+    if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/.test(valor)
+        || !Number.isFinite(fecha.getTime()) || !Number.isFinite(dia.getTime()) || dia.toISOString().slice(0, 10) !== calendario) {
         throw new BadRequestException('Fecha inválida');
     }
     return fecha;
@@ -54,8 +66,8 @@ export class FacturaService {
     ) { }
 
     async crear(data: Factura) {
-        validarObjeto(data);
-        await this.verificarCodigoDisponible(data.codigo);
+        validarObjeto(data, FACTURA_FIELDS);
+        const codigo = await this.verificarCodigoDisponible(data.codigo);
         const fecha = leerFecha(data.fecha);
         const descuento = data.descuento === undefined ? 0 : data.descuento;
         validarImporte(descuento, 'descuento');
@@ -63,7 +75,7 @@ export class FacturaService {
         const detalles = await this.prepararDetalles(data.detalles === undefined ? [] : data.detalles);
 
         return db.orm.Factura.create({
-            codigo: data.codigo,
+            codigo,
             cod_cliente: data.cod_cliente,
             fecha,
             descuento,
@@ -85,13 +97,12 @@ export class FacturaService {
     }
 
     async actualizar(codigo: string, data: Partial<Factura>) {
-        validarObjeto(data);
+        validarObjeto(data, FACTURA_FIELDS);
         const factura = await this.consultar(codigo);
         const cambios: Partial<Models.unbound_Factura> = {};
 
         if (data.codigo !== undefined && data.codigo !== codigo) {
-            await this.verificarCodigoDisponible(data.codigo);
-            cambios.codigo = data.codigo;
+            cambios.codigo = await this.verificarCodigoDisponible(data.codigo);
         }
         if (data.fecha !== undefined) {
             cambios.fecha = leerFecha(data.fecha);
@@ -126,9 +137,10 @@ export class FacturaService {
     }
 
     async agregarDetalle(codigo: string, data: DetalleFactura) {
-        validarObjeto(data);
+        validarObjeto(data, DETALLE_FIELDS);
         const factura = await this.consultar(codigo);
         const detalles = factura.detalles ?? [];
+        if (detalles.length >= MAX_DETALLES) throw new BadRequestException('Se permiten hasta 100 detalles por factura');
         if (detalles.some((detalle) => detalle.codigo === data.codigo)) {
             throw new ConflictException('Código de detalle ya existente');
         }
@@ -138,14 +150,14 @@ export class FacturaService {
     }
 
     async actualizarDetalle(codigoFactura: string, codigoDetalle: number, data: Partial<DetalleFactura>) {
-        validarObjeto(data);
+        validarObjeto(data, ['cod_producto', 'cantidad']);
         const factura = await this.consultar(codigoFactura);
         const detalles = [...(factura.detalles ?? [])];
         const index = detalles.findIndex((detalle) => detalle.codigo === codigoDetalle);
         if (index === -1) {
             throw new NotFoundException(`Detalle con código ${codigoDetalle} no encontrado en la factura`);
         }
-        if (data.cantidad === undefined && data.cod_producto === undefined && data.subtotal === undefined) {
+        if (data.cantidad === undefined && data.cod_producto === undefined) {
             throw new BadRequestException('Envía un campo para actualizar el detalle');
         }
 
@@ -155,16 +167,8 @@ export class FacturaService {
         validarEntero(cantidad, 'cantidad');
         validarEntero(cod_producto, 'cod_producto');
 
-        let subtotal = data.subtotal === undefined ? actual.subtotal : data.subtotal;
-        if (data.subtotal !== undefined) {
-            validarImporte(subtotal, 'subtotal');
-        }
-        if (data.cod_producto !== undefined || (data.cantidad !== undefined && data.subtotal === undefined)) {
-            const producto = await this.productoClienteService.consultar(cod_producto);
-            if (data.subtotal === undefined) {
-                subtotal = producto.precio * cantidad;
-            }
-        }
+        const producto = await this.productoClienteService.consultar(cod_producto);
+        const subtotal = producto.precio * cantidad;
 
         detalles[index] = { ...actual, cantidad, cod_producto, subtotal: redondear(subtotal) };
         return this.guardarDetalles(factura, detalles);
@@ -182,22 +186,24 @@ export class FacturaService {
     }
 
     private async verificarCodigoDisponible(codigo: string) {
-        if (typeof codigo !== 'string' || codigo.trim() === '') {
-            throw new BadRequestException('El código de factura es obligatorio');
+        const limpio = typeof codigo === 'string' ? codigo.trim() : '';
+        if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/.test(limpio)) {
+            throw new BadRequestException('El código debe tener de 1 a 60 letras, números, guiones o guiones bajos');
         }
-        if (await db.orm.Factura.where({ codigo }).first()) {
+        if (await db.orm.Factura.where({ codigo: limpio }).first()) {
             throw new ConflictException('Código de factura ya existente');
         }
+        return limpio;
     }
 
     private async prepararDetalles(detalles: DetalleFactura[]) {
-        if (!Array.isArray(detalles)) {
-            throw new BadRequestException('detalles debe ser un arreglo');
+        if (!Array.isArray(detalles) || detalles.length > MAX_DETALLES) {
+            throw new BadRequestException('detalles debe ser un arreglo de hasta 100 registros');
         }
         const codigos = new Set<number>();
         const preparados: DetalleFactura[] = [];
         for (const detalle of detalles) {
-            validarObjeto(detalle);
+            validarObjeto(detalle, DETALLE_FIELDS);
             if (codigos.has(detalle.codigo)) {
                 throw new ConflictException('Código de detalle ya existente');
             }
@@ -216,7 +222,7 @@ export class FacturaService {
             validarImporte(subtotal, 'subtotal');
         }
         const producto = await this.productoClienteService.consultar(cod_producto);
-        return { codigo, cod_producto, cantidad, subtotal: redondear(subtotal || producto.precio * cantidad) };
+        return { codigo, cod_producto, cantidad, subtotal: redondear(producto.precio * cantidad) };
     }
 
     private guardarDetalles(factura: Models.unbound_Factura, detalles: DetalleFactura[]) {

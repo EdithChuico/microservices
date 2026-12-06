@@ -1,14 +1,16 @@
 import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { Producto } from '../models/producto.model.js';
 import 'dotenv/config';
+import { internalHeaders } from '../security.js';
 
 @Injectable()
 export class ProductoClienteService {
-    private readonly url = process.env.URL;
+    private readonly url = process.env.PRODUCTOS_URL ?? process.env.URL;
 
     async consultar(codigo: number): Promise<Producto> {
         const respuesta = await fetch(`${this.url}/${codigo}`, {
             signal: AbortSignal.timeout(5000),
+            headers: internalHeaders(),
         }).catch(() => {
             throw new ServiceUnavailableException('Servicio de productos no disponible');
         });

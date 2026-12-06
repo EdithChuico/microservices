@@ -2,6 +2,7 @@ import { Cliente } from "../models/cliente.model";
 
 export type DatosCliente = {
     nombre: string;
+    correo?: string;
     direccion?: string;
     telefono?: string;
 };
