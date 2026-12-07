@@ -11,7 +11,10 @@ export function documentInvoices(app: INestApplication) {
         .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' }, 'JWT')
         .build();
     let document: ReturnType<typeof SwaggerModule.createDocument> | undefined;
-    const buildDocument = () => document ??= SwaggerModule.createDocument(app, config, { include: [FacturaModule] });
+    const buildDocument = () => document ??= SwaggerModule.createDocument(
+        app, config, {
+        include: [FacturaModule]
+    });
 
     for (const path of ['doc', 'docs', 'facturas/doc']) {
         SwaggerModule.setup(path, app, buildDocument, {
